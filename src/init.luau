@@ -174,11 +174,21 @@ function Validator.ValidateUniqueIds(entries: any, idField: any?): (boolean, { s
 
 	local errors: { string } = {}
 	local seen: { [string]: number } = {}
+	local indexes: { number } = {}
 
-	for index, entry in pairs(entries) do
+	for index in pairs(entries) do
 		if typeof(index) ~= "number" or index < 1 or index % 1 ~= 0 then
 			table.insert(errors, "Collection keys must be positive integers")
-		elseif typeof(entry) ~= "table" then
+		else
+			table.insert(indexes, index)
+		end
+	end
+
+	table.sort(indexes)
+
+	for _, index in ipairs(indexes) do
+		local entry = entries[index]
+		if typeof(entry) ~= "table" then
 			table.insert(errors, string.format("Entry at index %d must be a table", index))
 		else
 			local id = (entry :: { [string]: any })[field]
