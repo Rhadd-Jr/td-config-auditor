@@ -96,9 +96,8 @@ end
 --[[
 	Validates a data table against a schema.
 
-	Returns:
-		- true and an empty error list when the data is valid
-		- false and a list of validation errors otherwise
+	Returns true and an empty error list when valid.
+	Returns false and a list of validation errors otherwise.
 ]]
 function Validator.Validate(data: any, schema: any): (boolean, { string })
 	if typeof(data) ~= "table" then
@@ -147,12 +146,62 @@ function Validator.Validate(data: any, schema: any): (boolean, { string })
 				end
 			elseif typeof(value) == "string" then
 				if ruleTable.minLength ~= nil and #value < ruleTable.minLength then
-					table.insert(errors, string.format("'%s' must contain at least %d characters", field, ruleTable.minLength))
+					table.insert(errors, string.format("'%s' must contain at least %d bytes", field, ruleTable.minLength))
 				end
 
 				if ruleTable.maxLength ~= nil and #value > ruleTable.maxLength then
-					table.insert(errors, string.format("'%s' must contain at most %d characters", field, ruleTable.maxLength))
+					table.insert(errors, string.format("'%s' must contain at most %d bytes", field, ruleTable.maxLength))
 				end
+			end
+		end
+	end
+
+	table.sort(errors)
+	return #errors == 0, errors
+end
+
+-- Checks that every entry in a collection has a unique, non-empty string or finite number ID.
+-- The collection must be an array. idField defaults to "id".
+function Validator.ValidateUniqueIds(entries: any, idField: any?): (boolean, { string })
+	if typeof(entries) ~= "table" then
+		return false, { "Entries must be a table" }
+	end
+
+	local field = if idField == nil then "id" else idField
+	if typeof(field) ~= "string" or field == "" then
+		return false, { "ID field must be a non-empty string" }
+	end
+
+	local errors: { string } = {}
+	local seen: { [string]: number } = {}
+
+	for index, entry in pairs(entries) do
+		if typeof(index) ~= "number" or index < 1 or index % 1 ~= 0 then
+			table.insert(errors, "Collection keys must be positive integers")
+		elseif typeof(entry) ~= "table" then
+			table.insert(errors, string.format("Entry at index %d must be a table", index))
+		else
+			local id = (entry :: { [string]: any })[field]
+			if typeof(id) == "string" then
+				if id == "" then
+					table.insert(errors, string.format("Entry at index %d has an empty ID", index))
+				else
+					local normalizedId = "string:" .. id
+					if seen[normalizedId] ~= nil then
+						table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", id, seen[normalizedId], index))
+					else
+						seen[normalizedId] = index
+					end
+				end
+			elseif typeof(id) == "number" and isFiniteNumber(id) then
+				local normalizedId = "number:" .. tostring(id)
+				if seen[normalizedId] ~= nil then
+					table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", tostring(id), seen[normalizedId], index))
+				else
+					seen[normalizedId] = index
+				end
+			else
+				table.insert(errors, string.format("Entry at index %d must have a non-empty string or finite number ID in '%s'", index, field))
 			end
 		end
 	end
