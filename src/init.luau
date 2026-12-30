@@ -16,12 +16,70 @@ export type Schema = {
 
 local Validator = {}
 
+local VALID_VALUE_TYPES: { [string]: boolean } = {
+	string = true,
+	number = true,
+	boolean = true,
+	table = true,
+	Instance = true,
+	Vector2 = true,
+	Vector3 = true,
+	CFrame = true,
+	Color3 = true,
+	BrickColor = true,
+	EnumItem = true,
+	UDim = true,
+	UDim2 = true,
+}
+
+local VALID_AREA_CATEGORIES: { [string]: boolean } = {
+	terrain = true,
+	path = true,
+	service = true,
+	nature = true,
+	decoration = true,
+	residential = true,
+}
+
 local function isFiniteNumber(value: number): boolean
 	return value == value and value ~= math.huge and value ~= -math.huge
 end
 
 local function isNonNegativeInteger(value: number): boolean
 	return isFiniteNumber(value) and value >= 0 and value % 1 == 0
+end
+
+local function isNonEmptyString(value: any): boolean
+	return typeof(value) == "string" and string.match(value, "%S") ~= nil
+end
+
+-- Collects and checks numeric array indexes. Sparse arrays and dictionary keys are rejected.
+local function collectArrayIndexes(value: any, label: string, errors: { string }): { number }
+	local indexes: { number } = {}
+
+	if typeof(value) ~= "table" then
+		table.insert(errors, string.format("'%s' must be an array", label))
+		return indexes
+	end
+
+	for index in pairs(value) do
+		if typeof(index) ~= "number" or not isNonNegativeInteger(index) or index == 0 then
+			table.insert(errors, string.format("'%s' must use positive integer indexes only", label))
+		else
+			table.insert(indexes, index)
+		end
+	end
+
+	table.sort(indexes)
+
+	for position, index in ipairs(indexes) do
+		if position ~= index then
+			table.insert(errors, string.format("'%s' must not contain missing indexes", label))
+			break
+		end
+	end
+
+	return indexes
 end
 
 local function validateRule(field: string, rule: any, errors: { string }): boolean
@@ -37,9 +95,14 @@ local function validateRule(field: string, rule: any, errors: { string }): boole
 		valid = false
 	end
 
-	if rule.type ~= nil and typeof(rule.type) ~= "string" then
-		table.insert(errors, string.format("Schema rule for '%s': 'type' must be a string", field))
-		valid = false
+	if rule.type ~= nil then
+		if typeof(rule.type) ~= "string" then
+			table.insert(errors, string.format("Schema rule for '%s': 'type' must be a string", field))
+			valid = false
+		elseif not VALID_VALUE_TYPES[rule.type] then
+			table.insert(errors, string.format("Schema rule for '%s': unsupported type '%s'", field, rule.type))
+			valid = false
+		end
 	end
 
 	for _, key in ipairs({ "min", "max" }) do
@@ -129,20 +192,20 @@ function Validator.Validate(data: any, schema: any): (boolean, { string })
 					string.format("'%s' must be a %s (got %s)", field, ruleTable.type, typeof(value))
 				)
 			elseif typeof(value) == "number" then
-				if ruleTable.min ~= nil and value < ruleTable.min then
-					table.insert(errors, string.format("'%s' must be at least %s", field, tostring(ruleTable.min)))
-				end
-
-				if ruleTable.max ~= nil and value > ruleTable.max then
-					table.insert(errors, string.format("'%s' must be at most %s", field, tostring(ruleTable.max)))
-				end
-
-				if ruleTable.integer == true and value % 1 ~= 0 then
-					table.insert(errors, string.format("'%s' must be an integer", field))
-				end
-
 				if not isFiniteNumber(value) then
 					table.insert(errors, string.format("'%s' must be a finite number", field))
+				else
+					if ruleTable.min ~= nil and value < ruleTable.min then
+						table.insert(errors, string.format("'%s' must be at least %s", field, tostring(ruleTable.min)))
+					end
+
+					if ruleTable.max ~= nil and value > ruleTable.max then
+						table.insert(errors, string.format("'%s' must be at most %s", field, tostring(ruleTable.max)))
+					end
+
+					if ruleTable.integer == true and value % 1 ~= 0 then
+						table.insert(errors, string.format("'%s' must be an integer", field))
+					end
 				end
 			elseif typeof(value) == "string" then
 				if ruleTable.minLength ~= nil and #value < ruleTable.minLength then
@@ -160,31 +223,22 @@ function Validator.Validate(data: any, schema: any): (boolean, { string })
 	return #errors == 0, errors
 end
 
--- Checks that every entry in a collection has a unique, non-empty string or finite number ID.
--- The collection must be an array. idField defaults to "id".
+-- Checks that every entry in a dense array has a unique, non-empty string or finite number ID.
+-- idField defaults to "id".
 function Validator.ValidateUniqueIds(entries: any, idField: any?): (boolean, { string })
 	if typeof(entries) ~= "table" then
-		return false, { "Entries must be a table" }
+		return false, { "Entries must be an array" }
 	end
 
 	local field = if idField == nil then "id" else idField
-	if typeof(field) ~= "string" or field == "" then
+	if not isNonEmptyString(field) then
 		return false, { "ID field must be a non-empty string" }
 	end
 
 	local errors: { string } = {}
-	local seen: { [string]: number } = {}
-	local indexes: { number } = {}
-
-	for index in pairs(entries) do
-		if typeof(index) ~= "number" or index < 1 or index % 1 ~= 0 then
-			table.insert(errors, "Collection keys must be positive integers")
-		else
-			table.insert(indexes, index)
-		end
-	end
-
-	table.sort(indexes)
+	local indexes = collectArrayIndexes(entries, "entries", errors)
+	local seenStrings: { [string]: number } = {}
+	local seenNumbers: { [number]: number } = {}
 
 	for _, index in ipairs(indexes) do
 		local entry = entries[index]
@@ -195,20 +249,16 @@ function Validator.ValidateUniqueIds(entries: any, idField: any?): (boolean, { s
 			if typeof(id) == "string" then
 				if id == "" then
 					table.insert(errors, string.format("Entry at index %d has an empty ID", index))
+				elseif seenStrings[id] ~= nil then
+					table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", id, seenStrings[id], index))
 				else
-					local normalizedId = "string:" .. id
-					if seen[normalizedId] ~= nil then
-						table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", id, seen[normalizedId], index))
-					else
-						seen[normalizedId] = index
-					end
+					seenStrings[id] = index
 				end
 			elseif typeof(id) == "number" and isFiniteNumber(id) then
-				local normalizedId = "number:" .. tostring(id)
-				if seen[normalizedId] ~= nil then
-					table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", tostring(id), seen[normalizedId], index))
+				if seenNumbers[id] ~= nil then
+					table.insert(errors, string.format("Duplicate ID '%s' at indexes %d and %d", tostring(id), seenNumbers[id], index))
 				else
-					seen[normalizedId] = index
+					seenNumbers[id] = index
 				end
 			else
 				table.insert(errors, string.format("Entry at index %d must have a non-empty string or finite number ID in '%s'", index, field))
@@ -218,6 +268,131 @@ function Validator.ValidateUniqueIds(entries: any, idField: any?): (boolean, { s
 
 	table.sort(errors)
 	return #errors == 0, errors
+end
+
+local function validateStringArray(value: any, label: string, errors: { string }, minimumCount: number): number
+	local indexes = collectArrayIndexes(value, label, errors)
+
+	if #indexes < minimumCount then
+		table.insert(errors, string.format("'%s' must contain at least %d entries", label, minimumCount))
+	end
+
+	for _, index in ipairs(indexes) do
+		if not isNonEmptyString(value[index]) then
+			table.insert(errors, string.format("'%s' entry at index %d must be a non-empty string", label, index))
+		end
+	end
+
+	return #indexes
+end
+
+-- Validates a visual-map manifest and, optionally, its gameplay references.
+-- Returns: isValid, errors, warnings.
+function Validator.ValidateMapManifest(manifest: any): (boolean, { string }, { string })
+	if typeof(manifest) ~= "table" then
+		return false, { "Map manifest must be a table" }, {}
+	end
+
+	local errors: { string } = {}
+	local warnings: { string } = {}
+	local data = manifest :: { [string]: any }
+
+	if not isNonEmptyString(data.id) then
+		table.insert(errors, "'id' must be a non-empty string")
+	end
+
+	if not isNonEmptyString(data.name) then
+		table.insert(errors, "'name' must be a non-empty string")
+	end
+
+	if data.sourceFile ~= nil and not isNonEmptyString(data.sourceFile) then
+		table.insert(errors, "'sourceFile' must be a non-empty string when provided")
+	end
+
+	local areaIndexes = collectArrayIndexes(data.areas, "areas", errors)
+	if #areaIndexes == 0 then
+		table.insert(errors, "Map manifest must define at least one area")
+	end
+
+	local seenAreaIds: { [string]: number } = {}
+	local seenCollections: { [string]: number } = {}
+
+	for _, index in ipairs(areaIndexes) do
+		local area = data.areas[index]
+		if typeof(area) ~= "table" then
+			table.insert(errors, string.format("Area at index %d must be a table", index))
+		else
+			local areaData = area :: { [string]: any }
+			local areaId = areaData.id
+			local areaName = areaData.name
+			local collection = areaData.sourceCollection
+			local category = areaData.category
+
+			if not isNonEmptyString(areaId) then
+				table.insert(errors, string.format("Area at index %d must have a non-empty 'id'", index))
+			elseif seenAreaIds[areaId] ~= nil then
+				table.insert(errors, string.format("Duplicate area ID '%s' at indexes %d and %d", areaId, seenAreaIds[areaId], index))
+			else
+				seenAreaIds[areaId] = index
+			end
+
+			if not isNonEmptyString(areaName) then
+				table.insert(errors, string.format("Area at index %d must have a non-empty 'name'", index))
+			end
+
+			if not isNonEmptyString(collection) then
+				table.insert(errors, string.format("Area at index %d must have a non-empty 'sourceCollection'", index))
+			elseif seenCollections[collection] ~= nil then
+				table.insert(errors, string.format("Duplicate source collection '%s' at indexes %d and %d", collection, seenCollections[collection], index))
+			else
+				seenCollections[collection] = index
+			end
+
+			if not isNonEmptyString(category) or not VALID_AREA_CATEGORIES[category] then
+				table.insert(
+					errors,
+					string.format(
+						"Area at index %d has an invalid category (expected terrain, path, service, nature, decoration, or residential)",
+						index
+					)
+				)
+			end
+		end
+	end
+
+	if data.gameplay == nil then
+		table.insert(warnings, "Gameplay metadata is not configured; this manifest currently describes visual areas only.")
+	elseif typeof(data.gameplay) ~= "table" then
+		table.insert(errors, "'gameplay' must be a table when provided")
+	else
+		local gameplay = data.gameplay :: { [string]: any }
+
+		if typeof(gameplay.configured) ~= "boolean" then
+			table.insert(errors, "'gameplay.configured' must be a boolean")
+		elseif gameplay.configured == false then
+			table.insert(warnings, "Gameplay metadata is marked as not configured yet.")
+		else
+			if not isNonEmptyString(gameplay.spawn) then
+				table.insert(errors, "Configured gameplay requires a non-empty 'spawn' path")
+			end
+
+			if not isNonEmptyString(gameplay.goal) then
+				table.insert(errors, "Configured gameplay requires a non-empty 'goal' path")
+			elseif isNonEmptyString(gameplay.spawn) and gameplay.spawn == gameplay.goal then
+				table.insert(errors, "'spawn' and 'goal' must refer to different paths")
+			end
+
+			validateStringArray(gameplay.waypoints, "gameplay.waypoints", errors, 2)
+
+			if gameplay.placementZones ~= nil then
+				validateStringArray(gameplay.placementZones, "gameplay.placementZones", errors, 1)
+			end
+		end
+	end
+
+	table.sort(errors)
+	table.sort(warnings)
+	return #errors == 0, errors, warnings
 end
 
 return Validator
