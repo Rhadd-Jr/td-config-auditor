@@ -106,12 +106,21 @@ Validates the required `units`, `enemies`, and `waves` arrays and their cross-re
 ## Examples
 
 - `examples/basic-usage.luau`: validates a Tower Defense unit configuration.
-- `examples/tower-defense-config.luau`: demonstrates units, evolutions, enemies, and waves with cross-references.
+- `examples/tower-defense-config.luau`: sample Tower Defense configuration data.
+- `examples/validate-tower-defense-config.server.luau`: runnable Roblox Studio validation example.
 - `examples/utd-vila-v5-manifest.luau`: records the visual collections identified in the UTD Vila V5 Blender project.
 - `examples/validate-imported-map.server.luau`: checks a suggested Roblox hierarchy for the imported village.
 - `tests/Validator.spec.luau`: assertions for data, manifests, and live Instance hierarchy checks.
 
 Run `luau tests/unit.spec.luau` from the repository root for standalone tests. Run `tests/Validator.spec.luau` from a Script in Roblox Studio with the module in `ReplicatedStorage` as `TDConfigAuditor`. See [Testing](docs/testing.md) for the distinction between the two suites.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and test requirements.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the initial MVP scope.
 
 ## Current scope
 
