@@ -1,6 +1,6 @@
 # TD Config Auditor
 
-A lightweight Luau library for validating configuration data in Roblox Tower Defense projects.
+A lightweight Luau library for validating configuration data and map hierarchies in Roblox Tower Defense projects.
 
 The goal is simple: catch common data-entry mistakes before they become bugs in your game.
 
@@ -11,7 +11,9 @@ The goal is simple: catch common data-entry mistakes before they become bugs in 
 - Set minimum and maximum string byte lengths.
 - Detect duplicate IDs and sparse arrays.
 - Validate visual-map manifests and report when gameplay metadata is still missing.
-- Return sorted, human-readable validation errors.
+- Inspect real Roblox Instance hierarchies by relative path.
+- Check Instance classes and attribute values.
+- Return sorted, human-readable validation errors and warnings.
 
 ## Installation
 
@@ -74,28 +76,39 @@ Returns `isValid, errors`.
 
 Checks the structure of a map manifest and returns `isValid, errors, warnings`.
 
-A manifest requires:
-- A non-empty `id` and `name`.
-- A dense `areas` array.
-- Each area to have a unique `id`, a `name`, a unique `sourceCollection`, and a supported `category`.
+A manifest requires a non-empty `id` and `name`, a dense `areas` array, and areas with unique IDs, unique source collection names, names, and supported categories. Gameplay metadata is optional during the visual-only stage. Set `gameplay.configured = true` to require spawn, goal, and at least two waypoint paths.
 
-Supported area categories are `terrain`, `path`, `service`, `nature`, `decoration`, and `residential`.
+This function validates the manifest data only. It does not read Blender files or inspect a live Roblox place.
 
-Gameplay metadata is optional while a map is still visual-only. Set `gameplay.configured = true` to require non-empty `spawn` and `goal` paths plus at least two `waypoints`. `placementZones` is optional, but when supplied it must be a non-empty array of non-empty strings. A visual-only manifest passes validation with a warning rather than pretending gameplay is ready.
+### `Validator.ValidateInstanceHierarchy(root, checks)`
 
-**Important:** map manifests describe data supplied by the developer. This function does not read Blender files, inspect 3D geometry, or verify that the paths exist in a live Roblox place.
+Checks actual Roblox Instances below a supplied root Instance. Paths are slash-separated and resolve through direct children, not recursive descendant searches.
+
+Each check supports:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | string | Required relative path below `root`, such as `Gameplay/Spawn`. |
+| `required` | boolean | Defaults to `true`. Missing optional paths produce warnings. |
+| `expectedClass` | string | Optional Roblox class checked with `Instance:IsA`, such as `Folder`, `Model`, or `BasePart`. |
+| `attributes` | table | Optional map of attribute names to expected values. |
+
+Returns `isValid, errors, warnings`. It detects missing required paths, invalid paths, duplicate checks, class mismatches, and attribute mismatches.
+
+The function checks only the paths you provide. It does not infer gameplay semantics from geometry or decide whether a path is physically playable.
 
 ## Examples
 
 - `examples/basic-usage.luau`: validates a Tower Defense unit configuration.
 - `examples/utd-vila-v5-manifest.luau`: records the visual collections identified in the UTD Vila V5 Blender project.
-- `tests/Validator.spec.luau`: basic assertions for valid input and common validation failures.
+- `examples/validate-imported-map.server.luau`: checks a suggested Roblox hierarchy for the imported village.
+- `tests/Validator.spec.luau`: assertions for data, manifests, and live Instance hierarchy checks.
 
-To run the test script in Roblox Studio, place the ModuleScript in `ReplicatedStorage` as `TDConfigAuditor`, then run the test file from a Script.
+Run the test script from a Script in Roblox Studio. Place the module in `ReplicatedStorage` as `TDConfigAuditor`.
 
 ## Current scope
 
-This is an early MVP. It validates individual fields, unique IDs, dense arrays, and map-manifest metadata. It does not yet validate nested configuration schemas, live Roblox Instance hierarchies, cross-references between units and enemies, wave composition, or game balance.
+This is an early MVP. It validates individual fields, unique IDs, dense arrays, manifest metadata, and explicitly provided Roblox Instance paths. It does not yet validate nested schemas, path connectivity, spatial overlaps, enemy movement reachability, wave composition, or game balance.
 
 ## License
 
