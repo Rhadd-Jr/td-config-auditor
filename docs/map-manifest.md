@@ -1,41 +1,69 @@
-# Map manifest format
+# Map manifest and live hierarchy validation
 
-A map manifest is a Luau table describing named areas in a map and, when ready, the gameplay paths associated with them.
+A map manifest documents the map's named visual areas. Live hierarchy validation checks actual Roblox Instances after the map has been imported into a Roblox place.
 
-It is intentionally separate from the visual asset. A Blender project contains scene data and geometry; the Luau validator receives a manifest table. It does not parse `.blend` files.
+These are separate tasks: the Blender project describes scene data and geometry; the Luau library receives tables and Roblox Instances. It does not parse `.blend` files.
 
-## Visual-only stage
+## 1. Visual-only manifest
 
-A map can be documented before gameplay anchors are placed. Set `gameplay.configured = false`. The manifest will pass structural validation and return a warning that gameplay metadata is incomplete.
+The UTD Vila V5 example records the collection names identified in the Blender project: `GR01` through `GR16`. These entries describe visual groups only. They do not claim that the collections have been imported as Roblox Models or Folders.
 
-The UTD Vila V5 example uses the collection names found in `UTD_Vila_V5.blend`: `GR01` through `GR16`. These entries describe visual groups only. They are not claims that each collection has already been imported as a Roblox Model or Folder.
+## 2. Suggested Roblox hierarchy
 
-## Gameplay-ready stage
+The following is a convention for organizing the imported map. It is a suggested target, not a description of the current place file:
 
-After importing the visual map into Roblox and creating the actual gameplay anchors, set:
+```text
+Workspace
+└── UTD_Vila_V5 (Model)
+    ├── Visual (Folder)
+    │   ├── GR01
+    │   ├── GR02
+    │   ├── ...
+    │   └── GR16
+    └── Gameplay (Folder)
+        ├── Spawn (Part)
+        ├── Goal (Part)
+        ├── Waypoints (Folder)
+        │   ├── 01 (Part)
+        │   └── 02 (Part)
+        └── PlacementZones (Folder)
+            └── 01 (Part)
+```
+
+The imported collection objects can be Models, Folders, or other Instances. The example checks their existence without assuming their class. Gameplay anchors are expected to be BaseParts in this proposed convention.
+
+## 3. Validate the real hierarchy
+
+Use `Validator.ValidateInstanceHierarchy(root, checks)`. The root is a Roblox Instance, and each check path is resolved one direct child at a time below that root.
 
 ```lua
-gameplay = {
-    configured = true,
-    spawn = "Gameplay/Spawn",
-    goal = "Gameplay/Goal",
-    waypoints = {
-        "Gameplay/Waypoints/01",
-        "Gameplay/Waypoints/02",
-    },
-    placementZones = {
-        "Gameplay/PlacementZones/01",
+local isValid, errors, warnings = Validator.ValidateInstanceHierarchy(map, {
+    { path = "Visual/GR01" },
+    { path = "Gameplay/Spawn", expectedClass = "BasePart" },
+    { path = "Gameplay/Goal", expectedClass = "BasePart" },
+})
+```
+
+Set `required = false` for an optional path. Missing optional paths become warnings; missing required paths are errors. You can also require attribute values:
+
+```lua
+{
+    path = "Gameplay/Spawn",
+    expectedClass = "BasePart",
+    attributes = {
+        MapRole = "Spawn",
     },
 }
 ```
 
-The current validator checks that these values are present and well-formed. It does not resolve those paths against Workspace or prove that the referenced Instances exist. Live hierarchy validation should be implemented as a separate feature once the imported Roblox hierarchy and naming convention are known.
+The validator reports missing paths, invalid relative paths, duplicate checks, class mismatches, and attribute mismatches.
 
-## Area categories
+## 4. Gameplay-ready stage
 
-- `terrain`: terrain and ground.
-- `path`: paths and route-related visual areas.
-- `service`: player-facing buildings or service locations.
-- `nature`: vegetation, rocks, gardens, and natural scenery.
-- `decoration`: furniture, lighting, walls, and decorative details.
-- `residential`: houses and residential structures.
+After the actual anchors exist in Roblox, update the Luau map manifest's gameplay metadata with their relative paths. `ValidateMapManifest` checks the manifest's structure; `ValidateInstanceHierarchy` checks that the corresponding Instances exist and match the expected classes and attributes.
+
+Neither function verifies that a path is walkable, that waypoints form a continuous route, that placement areas are balanced, or that enemies can physically reach the goal. Those require spatial and gameplay checks and are future work.
+
+## 5. Running tests
+
+Run `tests/Validator.spec.luau` from a Script in Roblox Studio. The hierarchy tests create a temporary Folder and Parts under Workspace, validate them, then destroy the temporary test model.
