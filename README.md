@@ -1,5 +1,7 @@
 # TD Config Auditor
 
+[![Luau CI](https://github.com/Rhadd-Jr/td-config-auditor/actions/workflows/luau-ci.yml/badge.svg)](https://github.com/Rhadd-Jr/td-config-auditor/actions/workflows/luau-ci.yml)
+
 A lightweight Luau library for validating configuration data and map hierarchies in Roblox Tower Defense projects.
 
 The goal is simple: catch common data-entry mistakes before they become bugs in your game.
@@ -104,7 +106,7 @@ The function checks only the paths you provide. It does not infer gameplay seman
 - `examples/validate-imported-map.server.luau`: checks a suggested Roblox hierarchy for the imported village.
 - `tests/Validator.spec.luau`: assertions for data, manifests, and live Instance hierarchy checks.
 
-Run the test script from a Script in Roblox Studio. Place the module in `ReplicatedStorage` as `TDConfigAuditor`.
+Run `luau tests/unit.spec.luau` from the repository root for standalone tests. Run `tests/Validator.spec.luau` from a Script in Roblox Studio with the module in `ReplicatedStorage` as `TDConfigAuditor`. See [Testing](docs/testing.md) for the distinction between the two suites.
 
 ## Current scope
 
