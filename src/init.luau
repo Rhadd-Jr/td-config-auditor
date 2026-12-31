@@ -396,6 +396,132 @@ function Validator.ValidateMapManifest(manifest: any): (boolean, { string }, { s
 end
 
 
+
+local function collectEntityIds(entries: any, indexes: { number }, label: string, errors: { string }): { [string]: number }
+	local ids: { [string]: number } = {}
+
+	for _, index in ipairs(indexes) do
+		local entry = entries[index]
+		if typeof(entry) ~= "table" then
+			table.insert(errors, string.format("%s entry at index %d must be a table", label, index))
+		else
+			local id = (entry :: { [string]: any }).id
+			if not isNonEmptyString(id) then
+				table.insert(errors, string.format("%s entry at index %d must have a non-empty string 'id'", label, index))
+			elseif ids[id] ~= nil then
+				table.insert(errors, string.format("Duplicate %s ID '%s' at indexes %d and %d", label, id, ids[id], index))
+			else
+				ids[id] = index
+			end
+		end
+	end
+
+	return ids
+end
+
+-- Validates Tower Defense units, enemies, waves, and their cross-references.
+--
+-- Expected structure:
+-- {
+--     units = { { id = "archer", evolvesTo = "archer_plus" } },
+--     enemies = { { id = "slime" } },
+--     waves = { { spawns = { { enemyId = "slime", count = 5, interval = 1 } } } },
+-- }
+--
+-- Returns: isValid, errors, warnings.
+function Validator.ValidateTowerDefenseConfig(config: any): (boolean, { string }, { string })
+	if typeof(config) ~= "table" then
+		return false, { "Tower Defense config must be a table" }, {}
+	end
+
+	local data = config :: { [string]: any }
+	local errors: { string } = {}
+	local warnings: { string } = {}
+
+	local unitIndexes = collectArrayIndexes(data.units, "units", errors)
+	local enemyIndexes = collectArrayIndexes(data.enemies, "enemies", errors)
+	local waveIndexes = collectArrayIndexes(data.waves, "waves", errors)
+
+	if #unitIndexes == 0 then
+		table.insert(errors, "Config must define at least one unit")
+	end
+	if #enemyIndexes == 0 then
+		table.insert(errors, "Config must define at least one enemy")
+	end
+	if #waveIndexes == 0 then
+		table.insert(errors, "Config must define at least one wave")
+	end
+
+	local unitIds = collectEntityIds(data.units, unitIndexes, "unit", errors)
+	local enemyIds = collectEntityIds(data.enemies, enemyIndexes, "enemy", errors)
+
+	-- Unit evolution references must point to a different unit in this same config.
+	for _, index in ipairs(unitIndexes) do
+		local unit = data.units[index]
+		if typeof(unit) == "table" then
+			local unitData = unit :: { [string]: any }
+			if unitData.evolvesTo ~= nil then
+				if not isNonEmptyString(unitData.evolvesTo) then
+					table.insert(errors, string.format("Unit at index %d has an invalid 'evolvesTo' value", index))
+				elseif unitData.id == unitData.evolvesTo then
+					table.insert(errors, string.format("Unit '%s' cannot evolve into itself", unitData.id))
+				elseif unitIds[unitData.evolvesTo] == nil then
+					table.insert(
+						errors,
+						string.format("Unit '%s' evolves into unknown unit '%s'", tostring(unitData.id), unitData.evolvesTo)
+					)
+				end
+			end
+		end
+	end
+
+	-- Each wave must contain at least one spawn instruction. Every spawn must reference
+	-- a declared enemy and have a positive integer count.
+	for _, waveIndex in ipairs(waveIndexes) do
+		local wave = data.waves[waveIndex]
+		if typeof(wave) ~= "table" then
+			table.insert(errors, string.format("Wave at index %d must be a table", waveIndex))
+		else
+			local waveData = wave :: { [string]: any }
+			local spawnIndexes = collectArrayIndexes(waveData.spawns, string.format("waves[%d].spawns", waveIndex), errors)
+
+			if #spawnIndexes == 0 then
+				table.insert(errors, string.format("Wave at index %d must contain at least one spawn instruction", waveIndex))
+			end
+
+			for _, spawnIndex in ipairs(spawnIndexes) do
+				local spawn = waveData.spawns[spawnIndex]
+				if typeof(spawn) ~= "table" then
+					table.insert(errors, string.format("Wave %d spawn %d must be a table", waveIndex, spawnIndex))
+				else
+					local spawnData = spawn :: { [string]: any }
+					local enemyId = spawnData.enemyId
+					local count = spawnData.count
+					local interval = spawnData.interval
+
+					if not isNonEmptyString(enemyId) then
+						table.insert(errors, string.format("Wave %d spawn %d must have a non-empty 'enemyId'", waveIndex, spawnIndex))
+					elseif enemyIds[enemyId] == nil then
+						table.insert(errors, string.format("Wave %d references unknown enemy '%s'", waveIndex, enemyId))
+					end
+
+					if typeof(count) ~= "number" or not isFiniteNumber(count) or count < 1 or count % 1 ~= 0 then
+						table.insert(errors, string.format("Wave %d spawn %d 'count' must be a positive integer", waveIndex, spawnIndex))
+					end
+
+					if interval ~= nil and (typeof(interval) ~= "number" or not isFiniteNumber(interval) or interval < 0) then
+						table.insert(errors, string.format("Wave %d spawn %d 'interval' must be a finite non-negative number", waveIndex, spawnIndex))
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(errors)
+	table.sort(warnings)
+	return #errors == 0, errors, warnings
+end
+
 local function resolveInstancePath(root: Instance, path: string): Instance?
 	local current = root
 	local segments = string.split(path, "/")
