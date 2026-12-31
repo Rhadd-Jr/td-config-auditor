@@ -99,9 +99,14 @@ Returns `isValid, errors, warnings`. It detects missing required paths, invalid 
 
 The function checks only the paths you provide. It does not infer gameplay semantics from geometry or decide whether a path is physically playable.
 
+### `Validator.ValidateTowerDefenseConfig(config)`
+
+Validates the required `units`, `enemies`, and `waves` arrays and their cross-references. It checks unique unit/enemy IDs, optional unit `evolvesTo` references, wave enemy references, positive integer spawn counts, and non-negative spawn intervals. See [Tower Defense configuration](docs/tower-defense-config.md) and the sample in `examples/tower-defense-config.luau`.
+
 ## Examples
 
 - `examples/basic-usage.luau`: validates a Tower Defense unit configuration.
+- `examples/tower-defense-config.luau`: demonstrates units, evolutions, enemies, and waves with cross-references.
 - `examples/utd-vila-v5-manifest.luau`: records the visual collections identified in the UTD Vila V5 Blender project.
 - `examples/validate-imported-map.server.luau`: checks a suggested Roblox hierarchy for the imported village.
 - `tests/Validator.spec.luau`: assertions for data, manifests, and live Instance hierarchy checks.
@@ -110,7 +115,7 @@ Run `luau tests/unit.spec.luau` from the repository root for standalone tests. R
 
 ## Current scope
 
-This is an early MVP. It validates individual fields, unique IDs, dense arrays, manifest metadata, and explicitly provided Roblox Instance paths. It does not yet validate nested schemas, path connectivity, spatial overlaps, enemy movement reachability, wave composition, or game balance.
+This is an early MVP. It validates individual fields, unique IDs, dense arrays, manifest metadata, and explicitly provided Roblox Instance paths. It does not yet validate nested schemas, path connectivity, spatial overlaps, enemy movement reachability, or game balance. Tower Defense collection validation currently focuses on IDs and references, not combat balance.
 
 ## License
 
