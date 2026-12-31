@@ -124,4 +124,78 @@ local configuredMapManifest = {
 isValid, errors = Validator.ValidateMapManifest(configuredMapManifest)
 assert(isValid, "Expected a configured map manifest to pass: " .. table.concat(errors, ", "))
 
+
+-- Live Roblox hierarchy validation tests
+local mapRoot = Instance.new("Folder")
+mapRoot.Name = "TestMap"
+
+local visualFolder = Instance.new("Folder")
+visualFolder.Name = "Visual"
+visualFolder.Parent = mapRoot
+
+local terrainModel = Instance.new("Model")
+terrainModel.Name = "GR01"
+terrainModel.Parent = visualFolder
+
+local gameplayFolder = Instance.new("Folder")
+gameplayFolder.Name = "Gameplay"
+gameplayFolder.Parent = mapRoot
+
+local spawn = Instance.new("Part")
+spawn.Name = "Spawn"
+spawn:SetAttribute("MapRole", "Spawn")
+spawn.Parent = gameplayFolder
+
+local goal = Instance.new("Part")
+goal.Name = "Goal"
+goal.Parent = gameplayFolder
+
+local runtimeChecks = {
+	{ path = "Visual", expectedClass = "Folder" },
+	{ path = "Visual/GR01", expectedClass = "Model" },
+	{ path = "Gameplay/Spawn", expectedClass = "BasePart", attributes = { MapRole = "Spawn" } },
+	{ path = "Gameplay/Goal", expectedClass = "BasePart" },
+}
+local runtimeWarnings
+isValid, errors, runtimeWarnings = Validator.ValidateInstanceHierarchy(mapRoot, runtimeChecks)
+assert(isValid, "Expected a valid Instance hierarchy: " .. table.concat(errors, ", "))
+assert(#runtimeWarnings == 0, "Expected no warnings for the complete test hierarchy")
+
+isValid, errors = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "Gameplay/MissingAnchor" },
+})
+assert(not isValid, "Expected a missing required Instance to fail")
+
+isValid, errors, runtimeWarnings = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "Gameplay/OptionalAnchor", required = false },
+})
+assert(isValid, "An optional missing Instance should not fail validation")
+assert(#runtimeWarnings == 1, "Expected one warning for an optional missing Instance")
+
+isValid, errors = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "Gameplay/Spawn", expectedClass = "Folder" },
+})
+assert(not isValid, "Expected a class mismatch to fail")
+
+isValid, errors = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "Gameplay/Spawn", attributes = { MapRole = "Goal" } },
+})
+assert(not isValid, "Expected an attribute mismatch to fail")
+
+isValid, errors = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "../Outside" },
+})
+assert(not isValid, "Expected parent traversal in a path to fail")
+
+isValid, errors = Validator.ValidateInstanceHierarchy(mapRoot, {
+	{ path = "Gameplay/Spawn" },
+	{ path = "Gameplay/Spawn" },
+})
+assert(not isValid, "Expected duplicate hierarchy checks to fail")
+
+isValid, errors = Validator.ValidateInstanceHierarchy({}, runtimeChecks)
+assert(not isValid, "Expected a non-Instance root to fail")
+
+mapRoot:Destroy()
+
 print("TD Config Auditor: all tests passed.")
