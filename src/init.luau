@@ -395,4 +395,159 @@ function Validator.ValidateMapManifest(manifest: any): (boolean, { string }, { s
 	return #errors == 0, errors, warnings
 end
 
+
+local function resolveInstancePath(root: Instance, path: string): Instance?
+	local current = root
+	local segments = string.split(path, "/")
+
+	if #segments == 0 then
+		return nil
+	end
+
+	for _, segment in ipairs(segments) do
+		if segment == "" or segment == "." or segment == ".." then
+			return nil
+		end
+
+		local child = current:FindFirstChild(segment)
+		if child == nil then
+			return nil
+		end
+
+		current = child
+	end
+
+	return current
+end
+
+-- Checks real Roblox Instances below root using slash-separated, direct-child paths.
+-- Each check supports: path, required (default true), expectedClass, and attributes.
+-- Returns: isValid, errors, warnings.
+function Validator.ValidateInstanceHierarchy(root: any, checks: any): (boolean, { string }, { string })
+	if typeof(root) ~= "Instance" then
+		return false, { "Root must be a Roblox Instance" }, {}
+	end
+
+	if typeof(checks) ~= "table" then
+		return false, { "Checks must be an array" }, {}
+	end
+
+	local errors: { string } = {}
+	local warnings: { string } = {}
+	local indexes = collectArrayIndexes(checks, "checks", errors)
+	local seenPaths: { [string]: number } = {}
+
+	for _, index in ipairs(indexes) do
+		local check = checks[index]
+
+		if typeof(check) ~= "table" then
+			table.insert(errors, string.format("Check at index %d must be a table", index))
+			continue
+		end
+
+		local checkData = check :: { [string]: any }
+		local path = checkData.path
+		local required = if checkData.required == nil then true else checkData.required
+		local expectedClass = checkData.expectedClass
+		local attributes = checkData.attributes
+
+		if not isNonEmptyString(path) then
+			table.insert(errors, string.format("Check at index %d must have a non-empty 'path'", index))
+			continue
+		end
+
+		if typeof(required) ~= "boolean" then
+			table.insert(errors, string.format("Check '%s': 'required' must be a boolean", path))
+			continue
+		end
+
+		local segments = string.split(path, "/")
+		local validPath = #segments > 0
+		for _, segment in ipairs(segments) do
+			if segment == "" or segment == "." or segment == ".." then
+				validPath = false
+				break
+			end
+		end
+
+		if not validPath then
+			table.insert(errors, string.format("Check '%s' is not a valid relative path", path))
+			continue
+		end
+
+		if seenPaths[path] ~= nil then
+			table.insert(errors, string.format("Duplicate Instance path '%s' at checks %d and %d", path, seenPaths[path], index))
+		else
+			seenPaths[path] = index
+		end
+
+		if expectedClass ~= nil and not isNonEmptyString(expectedClass) then
+			table.insert(errors, string.format("Check '%s': 'expectedClass' must be a non-empty class name", path))
+			continue
+		end
+
+		if attributes ~= nil and typeof(attributes) ~= "table" then
+			table.insert(errors, string.format("Check '%s': 'attributes' must be a table", path))
+			continue
+		end
+
+		local instance = resolveInstancePath(root, path)
+		if instance == nil then
+			if required then
+				table.insert(errors, string.format("Required Instance '%s' was not found below '%s'", path, root:GetFullName()))
+			else
+				table.insert(warnings, string.format("Optional Instance '%s' was not found", path))
+			end
+			continue
+		end
+
+		if expectedClass ~= nil then
+			local classMatches = false
+			local success, result = pcall(function()
+				return instance:IsA(expectedClass)
+			end)
+
+			if success then
+				classMatches = result
+			end
+
+			if not classMatches then
+				table.insert(
+					errors,
+					string.format(
+						"Instance '%s' must be a %s (found %s)",
+						path,
+						expectedClass,
+						instance.ClassName
+					)
+				)
+			end
+		end
+
+		if typeof(attributes) == "table" then
+			for attributeName, expectedValue in pairs(attributes) do
+				if not isNonEmptyString(attributeName) then
+					table.insert(errors, string.format("Check '%s' contains an invalid attribute name", path))
+				else
+					local actualValue = instance:GetAttribute(attributeName)
+					if actualValue ~= expectedValue then
+						table.insert(
+							errors,
+							string.format(
+								"Instance '%s' attribute '%s' did not match the expected value",
+								path,
+								attributeName
+							)
+						)
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(errors)
+	table.sort(warnings)
+	return #errors == 0, errors, warnings
+end
+
 return Validator
