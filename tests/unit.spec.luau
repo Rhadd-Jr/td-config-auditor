@@ -170,4 +170,94 @@ test("rejects configured gameplay with missing waypoints", function()
 	expectInvalid(valid, errors, "Configured gameplay needs at least two waypoints")
 end)
 
+
+test("accepts a valid Tower Defense config and valid references", function()
+	local config = {
+		units = {
+			{ id = "archer", evolvesTo = "archer_plus" },
+			{ id = "archer_plus" },
+		},
+		enemies = {
+			{ id = "slime" },
+			{ id = "goblin" },
+		},
+		waves = {
+			{
+				spawns = {
+					{ enemyId = "slime", count = 5, interval = 1 },
+					{ enemyId = "goblin", count = 2, interval = 0.5 },
+				},
+			},
+		},
+	}
+	local valid, errors, warnings = Validator.ValidateTowerDefenseConfig(config)
+	assert(valid, table.concat(errors, ", "))
+	assert(#warnings == 0)
+end)
+
+test("rejects a wave that references an unknown enemy", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer" } },
+		enemies = { { id = "slime" } },
+		waves = { { spawns = { { enemyId = "dragon", count = 1 } } } },
+	})
+	expectInvalid(valid, errors, "Unknown wave enemy should fail")
+end)
+
+test("rejects a unit evolution that references an unknown unit", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer", evolvesTo = "archer_final" } },
+		enemies = { { id = "slime" } },
+		waves = { { spawns = { { enemyId = "slime", count = 1 } } } },
+	})
+	expectInvalid(valid, errors, "Unknown evolution target should fail")
+end)
+
+test("rejects a unit evolving into itself", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer", evolvesTo = "archer" } },
+		enemies = { { id = "slime" } },
+		waves = { { spawns = { { enemyId = "slime", count = 1 } } } },
+	})
+	expectInvalid(valid, errors, "Self evolution should fail")
+end)
+
+test("rejects duplicate IDs in Tower Defense collections", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer" }, { id = "archer" } },
+		enemies = { { id = "slime" } },
+		waves = { { spawns = { { enemyId = "slime", count = 1 } } } },
+	})
+	expectInvalid(valid, errors, "Duplicate unit IDs should fail")
+end)
+
+test("rejects invalid spawn counts and intervals", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer" } },
+		enemies = { { id = "slime" } },
+		waves = {
+			{ spawns = {
+				{ enemyId = "slime", count = 0, interval = -1 },
+			} },
+		},
+	})
+	expectInvalid(valid, errors, "Invalid count and interval should fail")
+end)
+
+test("rejects missing spawn entries and sparse wave arrays", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig({
+		units = { { id = "archer" } },
+		enemies = { { id = "slime" } },
+		waves = {
+			[1] = { spawns = { { enemyId = "slime", count = 1 } } },
+			[3] = { spawns = { { enemyId = "slime", count = 1 } } },
+		},
+	})
+	expectInvalid(valid, errors, "Sparse wave array should fail")
+end)
+
+test("rejects non-table Tower Defense configs", function()
+	local valid, errors = Validator.ValidateTowerDefenseConfig("not a config")
+	expectInvalid(valid, errors, "Non-table config should fail")
+end)
 print(string.format("TD Config Auditor: %d standalone tests passed.", total))
